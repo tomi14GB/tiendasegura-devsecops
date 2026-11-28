@@ -13,11 +13,11 @@
 // =============================================================================
 
 // --- Utilidades multiplataforma ----------------------------------------------
-def run(String cmd) {
+def ejecutarCmd(String cmd) {
     if (isUnix()) { sh cmd } else { bat cmd }
 }
 
-def status(String cmd) {
+def estadoCmd(String cmd) {
     return isUnix() ? sh(script: cmd, returnStatus: true) : bat(script: cmd, returnStatus: true)
 }
 
@@ -29,7 +29,7 @@ def out(String cmd) {
 // bloqueante detiene el pipeline; si no, el build queda UNSTABLE y continúa
 // (útil para escanear la versión vulnerable y documentar los hallazgos).
 def gate(String nombre, String cmd, boolean bloqueante = true) {
-    def rc = status(cmd)
+    def rc = estadoCmd(cmd)
     if (rc != 0) {
         def msg = "Quality gate '${nombre}' con hallazgos de seguridad (código ${rc})"
         if (bloqueante && params.FALLAR_POR_SEGURIDAD) { error(msg) } else { unstable(msg) }
@@ -79,25 +79,25 @@ pipeline {
                     // Los contenedores de ZAP/Gitleaks/Trivy escriben aquí con su propio usuario
                     if (isUnix()) { sh 'chmod 777 reports' }
                 }
-                run('git log -1 --pretty=fuller')
+                ejecutarCmd('git log -1 --pretty=fuller')
             }
         }
 
         stage('Construcción: entorno y dependencias') {
             steps {
-                run("${env.PY_BASE} -m venv venv")
-                run("${env.VENV_PY} -m pip install --upgrade pip")
-                run("${env.VENV_PY} -m pip install -r requirements.txt -r requirements-prod.txt -r requirements-dev.txt")
-                run("${env.VENV_PY} -m py_compile app.py wsgi.py")
-                run("${env.VENV_PY} -m pip freeze > reports/dependencias_instaladas.txt")
+                ejecutarCmd("${env.PY_BASE} -m venv venv")
+                ejecutarCmd("${env.VENV_PY} -m pip install --upgrade pip")
+                ejecutarCmd("${env.VENV_PY} -m pip install -r requirements.txt -r requirements-prod.txt -r requirements-dev.txt")
+                ejecutarCmd("${env.VENV_PY} -m py_compile app.py wsgi.py")
+                ejecutarCmd("${env.VENV_PY} -m pip freeze > reports/dependencias_instaladas.txt")
             }
         }
 
         stage('Seguridad: SAST (Bandit)') {
             steps {
                 // Reportes completos (no cortan el pipeline)
-                status("${env.VENV_PY} -m bandit app.py wsgi.py -f html -o reports/bandit.html")
-                status("${env.VENV_PY} -m bandit app.py wsgi.py -f json -o reports/bandit.json")
+                estadoCmd("${env.VENV_PY} -m bandit app.py wsgi.py -f html -o reports/bandit.html")
+                estadoCmd("${env.VENV_PY} -m bandit app.py wsgi.py -f json -o reports/bandit.json")
                 // Gate: hallazgos de severidad MEDIA o ALTA bloquean
                 gate('SAST Bandit', "${env.VENV_PY} -m bandit app.py wsgi.py -ll")
             }
@@ -105,8 +105,8 @@ pipeline {
 
         stage('Seguridad: SCA dependencias (pip-audit)') {
             steps {
-                status("${env.VENV_PY} -m pip_audit -r requirements.txt -r requirements-prod.txt -f json -o reports/pip-audit.json")
-                status("${env.VENV_PY} -m pip_audit -r requirements.txt -r requirements-prod.txt -f markdown -o reports/pip-audit.md")
+                estadoCmd("${env.VENV_PY} -m pip_audit -r requirements.txt -r requirements-prod.txt -f json -o reports/pip-audit.json")
+                estadoCmd("${env.VENV_PY} -m pip_audit -r requirements.txt -r requirements-prod.txt -f markdown -o reports/pip-audit.md")
                 // Gate: cualquier vulnerabilidad conocida (CVE/PYSEC) en dependencias bloquea
                 gate('SCA pip-audit', "${env.VENV_PY} -m pip_audit -r requirements.txt -r requirements-prod.txt --desc on")
             }
@@ -132,7 +132,7 @@ pipeline {
 
         stage('Construcción: imagen Docker') {
             steps {
-                run("docker build --pull -t ${env.IMAGE_NAME}:${env.IMAGE_TAG} -t ${env.IMAGE_NAME}:latest " +
+                ejecutarCmd("docker build --pull -t ${env.IMAGE_NAME}:${env.IMAGE_TAG} -t ${env.IMAGE_NAME}:latest " +
                     "--label org.opencontainers.image.revision=${env.GIT_COMMIT_CORTO} " +
                     "--label jenkins.build=${env.BUILD_NUMBER} .")
                 script {
@@ -144,7 +144,7 @@ pipeline {
 
         stage('Seguridad: escaneo de imagen (Trivy)') {
             steps {
-                status("docker run --rm -v ${env.DOCKER_SOCK}:/var/run/docker.sock -v \"${env.WORKSPACE}/reports:/out\" " +
+                estadoCmd("docker run --rm -v ${env.DOCKER_SOCK}:/var/run/docker.sock -v \"${env.WORKSPACE}/reports:/out\" " +
                        "${env.TRIVY_IMAGE} image --format table -o /out/trivy.txt ${env.IMAGE_NAME}:${env.IMAGE_TAG}")
                 // No bloqueante: CVEs del sistema base se revisan y se corrigen con Dependabot (ecosistema docker)
                 gate('Imagen Trivy',
@@ -160,7 +160,7 @@ pipeline {
                 GRAFANA_ADMIN_PASSWORD = credentials('tiendasegura-grafana-password')
             }
             steps {
-                run('docker compose up -d --no-build --remove-orphans')
+                ejecutarCmd('docker compose up -d --no-build --remove-orphans')
                 script {
                     def salud = ''
                     for (int i = 0; i < 30; i++) {
@@ -171,7 +171,7 @@ pipeline {
                     if (salud != 'healthy') { error("La app no quedó saludable tras el despliegue (estado: ${salud})") }
                     echo "Despliegue OK: tiendasegura (${env.IMAGE_NAME}:${env.IMAGE_TAG}) saludable"
                 }
-                run('docker compose ps')
+                ejecutarCmd('docker compose ps')
             }
         }
 
@@ -180,7 +180,7 @@ pipeline {
                 script {
                     def zapScript = params.ZAP_MODO == 'full' ? 'zap-full-scan.py -m 3' : 'zap-baseline.py'
                     // ZAP se conecta a la red de Docker Compose y ataca al contenedor por su nombre
-                    status("docker run --rm --network tiendasegura_net -v \"${env.WORKSPACE}/reports:/zap/wrk:rw\" " +
+                    estadoCmd("docker run --rm --network tiendasegura_net -v \"${env.WORKSPACE}/reports:/zap/wrk:rw\" " +
                            "${env.ZAP_IMAGE} ${zapScript} -t ${env.ZAP_TARGET} -r zap_report.html -J zap_report.json -I")
                 }
                 // Gate: alertas de riesgo ALTO bloquean (se permite hasta riesgo Medio = 2)
@@ -193,7 +193,7 @@ pipeline {
         always {
             script {
                 withEnv(["RESULTADO_PARCIAL=${currentBuild.currentResult}"]) {
-                    status("${env.VENV_PY} scripts/trazabilidad.py")
+                    estadoCmd("${env.VENV_PY} scripts/trazabilidad.py")
                 }
             }
             archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true, fingerprint: true
