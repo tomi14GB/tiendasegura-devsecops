@@ -1,0 +1,14 @@
+# Configuración de Gitleaks: reglas por defecto + exclusión de carpetas generadas
+title = "TiendaSegura gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Carpetas generadas por el pipeline (no son código del proyecto)"
+paths = [
+  '''venv/''',
+  '''reports/''',
+  '''\.git/''',
+  '''__pycache__/''',
+]

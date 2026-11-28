@@ -1,0 +1,66 @@
+# Entorno de "producción" local: app + Prometheus + Grafana
+# Uso: docker compose up -d --build     (Jenkins lo ejecuta en la etapa Despliegue)
+name: tiendasegura
+
+services:
+  app:
+    build: .
+    image: tiendasegura:${IMAGE_TAG:-latest}
+    container_name: tiendasegura
+    ports:
+      - "5000:5000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Define SECRET_KEY en .env o en Jenkins}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Define ADMIN_PASSWORD en .env o en Jenkins}
+      PAGOS_API_KEY: ${PAGOS_API_KEY:-}
+      DEBUG_METRICS: "1"   # solo necesario para la versión original (debug=True)
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - app-data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    restart: unless-stopped
+    networks: [tiendasegura_net]
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: tiendasegura-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+    networks: [tiendasegura_net]
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: tiendasegura-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Define GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on: [prometheus]
+    restart: unless-stopped
+    networks: [tiendasegura_net]
+
+volumes:
+  app-data:
+  grafana-data:
+
+networks:
+  tiendasegura_net:
+    name: tiendasegura_net

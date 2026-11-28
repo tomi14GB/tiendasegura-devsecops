@@ -1,0 +1,40 @@
+# Gestión de dependencias - TiendaSegura
+# Dependabot revisa requirements.txt y el Dockerfile y abre Pull Requests con
+# las actualizaciones. Cada PR dispara el pipeline de Jenkins (multibranch), que
+# vuelve a ejecutar pip-audit, Bandit, las pruebas de seguridad y OWASP ZAP antes
+# de permitir el merge. Las alertas de seguridad (Dependabot alerts / security
+# updates) se activan en Settings > Code security del repositorio.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "daily"
+      time: "08:00"
+      timezone: "America/Santiago"
+    open-pull-requests-limit: 10
+    labels: ["dependencias", "seguridad"]
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+    groups:
+      flask-stack:
+        patterns: ["flask", "werkzeug", "jinja2", "markupsafe", "itsdangerous", "blinker", "click"]
+      http-stack:
+        patterns: ["requests", "urllib3", "idna", "certifi", "charset-normalizer"]
+      monitoreo:
+        patterns: ["prometheus-client", "prometheus-flask-exporter"]
+    # Política de riesgo: no se aceptan versiones publicadas hace menos de 7 días
+    # (protege contra paquetes comprometidos recién publicados).
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      timezone: "America/Santiago"
+    labels: ["dependencias", "docker"]
+    commit-message:
+      prefix: "docker"

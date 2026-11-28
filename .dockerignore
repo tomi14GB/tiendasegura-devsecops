@@ -1,0 +1,15 @@
+.git
+.github
+venv
+__pycache__
+*.pyc
+data
+reports
+tests
+docs
+monitoring
+Jenkinsfile
+*.md
+app_original.py
+requirements_original.txt
+.env

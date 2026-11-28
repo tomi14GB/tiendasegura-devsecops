@@ -1,0 +1,39 @@
+groups:
+  - name: tiendasegura-seguridad
+    rules:
+      - alert: AppCaida
+        expr: up{job="tiendasegura"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: "TiendaSegura no responde"
+          description: "Prometheus no puede leer /metrics hace más de 30 segundos."
+
+      - alert: PosibleFuerzaBruta
+        expr: increase(tiendasegura_login_fallido_total[1m]) > 5
+        labels: {severity: high}
+        annotations:
+          summary: "Más de 5 logins fallidos en 1 minuto"
+          description: "Posible ataque de fuerza bruta o credential stuffing contra /login."
+
+      - alert: AtaquesBloqueados
+        expr: sum by (tipo) (increase(tiendasegura_eventos_seguridad_total[1m])) > 0
+        labels: {severity: high}
+        annotations:
+          summary: "Intentos de ataque bloqueados (tipo={{ $labels.tipo }})"
+          description: "La app bloqueó {{ $value }} intentos de tipo {{ $labels.tipo }} en el último minuto."
+
+      - alert: PicoErrores4xx
+        expr: sum(rate(flask_http_request_total{status=~"4.."}[1m])) > 1
+        labels: {severity: warning}
+        annotations:
+          summary: "Pico de respuestas 4xx"
+          description: "Más de 1 respuesta 4xx por segundo: posible escaneo automatizado o enumeración."
+
+      - alert: ErroresServidor5xx
+        expr: sum(rate(flask_http_request_total{status=~"5.."}[1m])) > 0
+        for: 1m
+        labels: {severity: high}
+        annotations:
+          summary: "La app está respondiendo errores 5xx"
+          description: "Errores internos sostenidos: revisar logs del contenedor tiendasegura."
