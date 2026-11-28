@@ -7,8 +7,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     DATA_DIR=/app/data
 
+# apt-get upgrade aplica los parches de seguridad de Debian publicados después de
+# la imagen base (p. ej. CVE-2026-124851 en libzstd1, detectado por Trivy).
 # ping para /diagnostico; se limpian las listas de apt para reducir la superficie
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends iputils-ping \
     && rm -rf /var/lib/apt/lists/*
 
